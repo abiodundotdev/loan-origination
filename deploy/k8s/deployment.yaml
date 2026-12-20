@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loan-origination
+  labels: { app: loan-origination }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: loan-origination }
+  template:
+    metadata:
+      labels: { app: loan-origination }
+    spec:
+      containers:
+        - name: loan-origination
+          image: ghcr.io/abiodundotdev/loan-origination:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - secretRef: { name: loan-origination-secrets }
+          env:
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.observability:4317" }
+            - { name: Kafka__BootstrapServers, value: "kafka.kafka:9092" }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8080 }
+            periodSeconds: 20
+      volumes:
+        - { name: tmp, emptyDir: {} }

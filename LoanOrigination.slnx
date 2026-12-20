@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LoanOrigination.Api/LoanOrigination.Api.csproj" />
+    <Project Path="src/LoanOrigination.Domain/LoanOrigination.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LoanOrigination.Tests/LoanOrigination.Tests.csproj" />
+  </Folder>
+</Solution>
