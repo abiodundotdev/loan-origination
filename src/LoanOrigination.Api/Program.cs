@@ -1,3 +1,4 @@
+using Azure.Monitor.OpenTelemetry.Exporter;
 using LoanOrigination.Api.Endpoints;
 using LoanOrigination.Api.Infrastructure;
 using LoanOrigination.Domain;
@@ -26,6 +27,7 @@ builder.Services.AddSingleton<LoanMetrics>();
 builder.Services.AddSingleton<ApplicantLock>();
 builder.Services.AddKafkaMessaging(builder.Configuration);
 builder.Services.AddKafkaConsumer<LoanStatusHandler>(builder.Configuration, builder.Configuration["Kafka:Topics:LoanStatus"] ?? "loan.status-changed");
+builder.Services.AddServiceBusTransport<LoanStatusHandler>(builder.Configuration, "loan.status-changed"); // Azure Service Bus when configured
 builder.Services.AddSingleton<OutboxDispatcher>();
 if (builder.Configuration["Outbox:Enabled"] != "false")
     builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxDispatcher>());
@@ -37,11 +39,13 @@ builder.Services.AddHealthChecks().AddDbContextCheck<LoansDbContext>("database",
 // and logs, all over OTLP to the collector. Logs are JSON on stdout too, with trace ids for correlation.
 builder.Logging.AddJsonConsole(o => o.IncludeScopes = true);
 builder.Logging.AddOpenTelemetry(o => { o.IncludeFormattedMessage = true; o.IncludeScopes = true; });
+// Application Insights: set APPLICATIONINSIGHTS_CONNECTION_STRING and traces, metrics and logs are exported there too.
+var appInsights = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("loan-origination", serviceVersion: "1.0.0"))
-    .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource(KafkaTelemetry.SourceName).AddOtlpExporter())
-    .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation().AddMeter(LoanMetrics.MeterName).AddOtlpExporter())
-    .WithLogging(l => l.AddOtlpExporter());
+    .WithTracing(t => { t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource(KafkaTelemetry.SourceName).AddSource("Azure.Messaging.ServiceBus.*").AddOtlpExporter(); if (!string.IsNullOrWhiteSpace(appInsights)) t.AddAzureMonitorTraceExporter(o => o.ConnectionString = appInsights); })
+    .WithMetrics(m => { m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation().AddMeter(LoanMetrics.MeterName).AddOtlpExporter(); if (!string.IsNullOrWhiteSpace(appInsights)) m.AddAzureMonitorMetricExporter(o => o.ConnectionString = appInsights); })
+    .WithLogging(l => { l.AddOtlpExporter(); if (!string.IsNullOrWhiteSpace(appInsights)) l.AddAzureMonitorLogExporter(o => o.ConnectionString = appInsights); });
 
 var app = builder.Build();
 app.UseExceptionHandler();
